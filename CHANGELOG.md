@@ -3,6 +3,10 @@
 What each PinDeck version brought, newest first. Releases are on [GitHub](https://github.com/ehabets/PinDeck/releases).
 
 
+* **Unreleased**
+  - `pindeck export` and `pindeck layout` try a slide again when Chrome quits in the middle of it, as they already did when Chrome hung, so one crash does not fail the whole export.
+  - Tests: the tests of `pindeck export` and `pindeck layout` are in three files, so that none comes near the 5 minutes a test file may take, and CI runs the real-Chrome test files one at a time.
+
 * **4.3.0**: PinDeck without the editor, and fixes for headless Chrome.
   - `pindeck export <deck> --out <dir>` writes one PNG per slide in presentation order (`--size`, default 1920x1080; `--fragments each` for one per build step) and `manifest.json` with each slide's number, id, title, pictures and speaker notes as text and HTML. Before each picture it waits until fonts, pictures and KaTeX or MathJax have rendered, and it stops with the slide's name when one has not.
   - `pindeck layout <deck>` runs the editor's layout check on every slide and reports overflow, overlaps and clipped content, as well as pictures and math that did not render (`--json` for the measurements). Exit code 0 when no slide has a problem, 1 when one has, 2 on an error.
