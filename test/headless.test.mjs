@@ -12,7 +12,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { notesText, cropPng } from "../lib/headless.mjs";
+import { notesText, cropPng, runChrome } from "../lib/headless.mjs";
 import { findExecutable } from "../lib/capabilities.mjs";
 import { parse, findSlides } from "../lib/eids.mjs";
 
@@ -28,6 +28,23 @@ const tmp = (t, name = "pindeck-headless-") => {
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));
   return d;
 };
+
+/* A stand-in Chrome that quits without output on its first `fail` runs, then prints a page with a result */
+function flakyChrome(dir, fail) {
+  const exe = path.join(dir, "chrome"), count = path.join(dir, "runs");
+  fs.writeFileSync(exe, `#!${process.execPath}\nconst fs = require("node:fs"), f = ${JSON.stringify(count)};\n` +
+    `const n = (fs.existsSync(f) ? +fs.readFileSync(f, "utf8") : 0) + 1;\nfs.writeFileSync(f, String(n));\n` +
+    `if (n > ${fail}) process.stdout.write('<html><body><script id="__pindeck_headless" type="application/json">{"run":' + n + '}</script></body></html>\\n');\n`,
+  { mode: 0o755 });
+  return { exe, runs: () => +fs.readFileSync(count, "utf8") };
+}
+test("A Chrome run that quits before its output is complete is tried again, up to 3 times", async (t) => {
+  const once = flakyChrome(tmp(t), 1);
+  assert.deepEqual(await runChrome(once.exe, "http://127.0.0.1:9/deck/", { width: 640, height: 360 }), { run: 2 });
+  const always = flakyChrome(tmp(t), 99);
+  await assert.rejects(runChrome(always.exe, "http://127.0.0.1:9/deck/", { width: 640, height: 360 }), /exited early/);
+  assert.equal(always.runs(), 3);
+});
 /* pindeck <args>, as a program would run it: { code, stdout, stderr } */
 function pindeck(args, env = {}) {
   return new Promise((resolve) => {
