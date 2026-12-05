@@ -5,7 +5,8 @@
      measure  hidden 1280x720 copy used to measure any slide without moving the user's view
      shot     headless screenshot of one slide, with pin markers
      dump     headless measurement; writes the result into the DOM for --dump-dom
-     pdf      print layout for the PDF export (decks made without reveal.js; reveal.js has its own) */
+     pdf      print layout for the PDF export (decks made without reveal.js; reveal.js has its own)
+     headless pindeck export and pindeck layout, without the editor (lib/headless.mjs; see "Headless runs") */
 
 (function () {
   const params = new URLSearchParams(location.search);
@@ -1085,6 +1086,121 @@
     };
   }
 
+  /* ---- Headless runs (?editor=headless): pindeck export and pindeck layout (see lib/headless.mjs) ---------
+     task=survey  the slides in presentation order (reveal.js has already left out hidden ones; a deck made
+                  without reveal.js leaves them out here) with the number of build steps of each.
+     task=slide   one slide (index=<i>) once it has rendered: fonts, pictures, and KaTeX or MathJax. step=0 is
+                  the final state (every fragment shown), step=k from 1 is build step k (1: before the first
+                  fragment). With measure=1, the layout measurement the assistant gets. `problems` lists what
+                  would make a picture of the slide wrong.
+     The result goes into the DOM for --dump-dom; a --screenshot in the same Chrome run shows this same state. */
+  function headlessOut(value) {
+    const s = document.createElement("script");
+    s.id = "__pindeck_headless"; s.type = "application/json";
+    s.textContent = JSON.stringify(value).replace(/</g, "\\u003c");
+    document.body.appendChild(s);
+  }
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), wait(ms)]);
+  const isShown = (sec) => sec.getAttribute("data-visibility") !== "hidden" &&
+    sec.parentElement?.closest("section")?.getAttribute("data-visibility") !== "hidden";
+  /* Build steps: the slide before its first fragment, then one per fragment index (reveal.js gives each
+     fragment without an index a step of its own) */
+  function stepsOf(sec) {
+    if (SLIDE_SEL) return 1;
+    const idx = new Set();
+    let loose = 0;
+    for (const f of sec.querySelectorAll(".fragment")) {
+      const i = f.getAttribute("data-fragment-index");
+      if (i == null) loose++; else idx.add(i);
+    }
+    return 1 + idx.size + loose;
+  }
+  /* TeX that no math library has turned into math yet: delimiters left in the slide's visible text */
+  const TEX = /\\\(|\\\[|\$\$|\\begin\{/;
+  const NOT_TEXT = "script, style, code, pre, kbd, samp, textarea, aside.notes, .katex, mjx-container, .MathJax, .MathJax_Display, .MathJax_SVG, .MathJax_CHTML";
+  function rawTex(sec) {
+    const w = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT,
+      { acceptNode: (n) => (n.parentElement?.closest(NOT_TEXT) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    while (w.nextNode()) {
+      const t = w.currentNode.nodeValue, m = TEX.exec(t);
+      if (m) return t.slice(m.index, m.index + 40).replace(/\s+/g, " ").trim();
+    }
+    return null;
+  }
+  /* A math library that is still loading or typesetting (MathJax 2 and 3 tell; KaTeX renders at once) */
+  async function mathBusy() {
+    const MJ = window.MathJax, src = [...document.scripts].map((s) => s.src).join(" ");
+    if (MJ?.startup?.promise) await within(MJ.startup.promise, 2000);
+    if (MJ?.Hub?.Queue) await within(new Promise((r) => MJ.Hub.Queue(r)), 2000);
+    return (/mathjax/i.test(src) && !(MJ?.startup?.promise || MJ?.Hub)) || (/katex/i.test(src) && !window.katex);
+  }
+  const srcOf = (img) => img.getAttribute("src") || img.currentSrc;
+  const pictures = (sec) => [...sec.querySelectorAll("img")].filter(srcOf);
+  async function settle(sec) {
+    const end = Date.now() + 15000;   // virtual time: lib/headless.mjs gives Chrome more than this
+    let busy;
+    for (;;) {
+      void sec.getBoundingClientRect();   // lays the slide out, so the fonts it uses are asked for
+      await within(document.fonts.ready, 1000);
+      busy = [];
+      if (document.fonts.status === "loading") busy.push("fonts");
+      if (pictures(sec).some((i) => !i.complete)) busy.push("pictures");
+      if ((await mathBusy()) || rawTex(sec)) busy.push("math");
+      if (!busy.length || Date.now() > end) break;
+      await wait(100);
+    }
+    const problems = [];
+    for (const img of pictures(sec)) {
+      const ok = img.complete && (img.naturalWidth > 0 || await within(img.decode().then(() => true, () => false), 1000));
+      if (!ok) problems.push(`picture ${srcOf(img)} did not load`);
+    }
+    const tex = rawTex(sec);
+    if (tex) problems.push(`math was not rendered (a TeX error, or no math library): "${tex}"`);
+    // KaTeX without throwOnError draws a command it does not know as its name, in red
+    for (const k of sec.querySelectorAll(".katex-html")) {
+      const bad = /\\[a-zA-Z]+/.exec(k.textContent);
+      if (bad) problems.push(`math error: KaTeX does not know ${bad[0]}`);
+    }
+    for (const e of sec.querySelectorAll(".katex-error, mjx-merror, .MathJax .merror, [data-mjx-error]"))
+      problems.push(`math error: ${(e.getAttribute("title") || e.getAttribute("data-mjx-error") || e.textContent).trim().slice(0, 160)}`);
+    if (busy.includes("fonts")) problems.push("fonts were still loading after 15 s");
+    return problems;
+  }
+  async function headless(setUnit) {
+    try {
+      // vw and vh, not width and height: reveal.js takes those from the address as its own slide size
+      const vw = +params.get("vw"), vh = +params.get("vh");
+      if (!SLIDE_SEL) Reveal.configure({ minScale: 0, maxScale: 1000 });   // the slide fills a picture of any size
+      if (vw > 0 && vh > 0) { deck.viewport(vw, vh); setUnit(); }
+      const st = document.createElement("style");
+      st.textContent = ".reveal .fragment { transition: none !important; }";
+      document.head.appendChild(st);
+      if (params.get("task") === "survey") {
+        return headlessOut({ title: document.title.trim(), width: W, height: H, inner: [innerWidth, innerHeight], slides: slides().filter(isShown).map((sec) => ({
+          index: indexOf(sec), eid: sec.dataset.eid || "", id: sec.id || "", steps: stepsOf(sec),
+          notes: (!SLIDE_SEL && Reveal.getSlideNotes(sec)) || sec.querySelector("aside.notes")?.innerHTML || "" })) });
+      }
+      const sec = slides()[+params.get("index")];
+      if (!sec) return headlessOut({ error: `there is no slide ${+params.get("index") + 1}` });
+      const step = +params.get("step") || 0;
+      goto(indexOf(sec));
+      if (step) {
+        if (step > stepsOf(sec)) return headlessOut({ error: `the slide has no build step ${step}` });
+        if (!SLIDE_SEL) {
+          Reveal.configure({ fragments: true });
+          const i = Reveal.getIndices(sec);
+          Reveal.slide(i.h, i.v, step - 2);   // fragment index step - 2: none at step 1
+        }
+      }
+      const problems = await settle(sec);
+      const head = [...sec.querySelectorAll("h1, h2, h3, h4, h5, h6")].find((h) => !h.closest("aside.notes"));
+      headlessOut({ title: head ? textOf(head) : "", problems, layout: params.get("measure") ? measureSection(sec) : null });
+    } catch (err) {
+      headlessOut({ error: String(err?.message || err) });
+    }
+  }
+
   /* ---- Start ------------------------------------------------------------------------------------- */
   async function start() {
     ({ width: W, height: H } = deck.size());
@@ -1093,6 +1209,7 @@
     deck.prepare();
     setUnit();
     await document.fonts.ready;
+    if (MODE === "headless") return headless(setUnit);
 
     if (MODE === "shot" || MODE === "dump") {
       // the size of headless Chrome's window, which the page itself gets only once the screenshot is
@@ -1228,6 +1345,8 @@
     host()?.deckFailed(MODE, "reveal.js did not load: the deck's script tag for it points to a file or address that cannot be reached.");
     return;
   }
+  if (typeof Reveal === "undefined" && MODE === "headless")
+    return headlessOut({ error: "reveal.js did not load: the deck's script tag for it points to a file that cannot be reached." });
   if (typeof Reveal === "undefined" || MODE === "pdf") return;   // reveal.js lays out its own print view
   deck = revealDeck();
   deck.ready(start);

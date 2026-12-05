@@ -42,6 +42,18 @@ Then open the login link PinDeck prints (`PinDeck: http://127.0.0.1:5180/login?c
 
 The deck is an `.html` file (`pindeck path/to/talk.html`) or a folder, which opens its `index.html`; without one, the current folder. Several decks can share a folder, each with its own chat and undo history; they share the folder's `theme.css` and `brand.css`, and the assistant edits only the deck that is open. PinDeck adds element ids to the deck file when it opens it (see [How it works](docs/how-it-works.md)), so try it on a copy of a deck first. Options: `--port 5180`, `--provider claude|codex`, `--model <name>` (for this run only; otherwise the deck's own choice, see [Models, providers and configuration](docs/configuration.md#models-providers-and-configuration)), `--asset-root <folder>` (see [Files outside the deck folder](docs/configuration.md#files-outside-the-deck-folder)), `--help`. Runtime files (chat history, screenshots, backups) are kept in `~/.pindeck-v4/` (change with `PINDECK_HOME`), not in the deck. `ocean-example/` is a complete example deck to start from.
 
+## Commands
+
+| Command | What it does |
+|---|---|
+| `pindeck [deck]` | Opens a deck in the editor: a deck file (`talk.html`), a Quarto source (`talk.qmd`) or a folder, by default the current one. Options: see above. |
+| `pindeck login [deck]` | Prints a new one-time login link for the running PinDeck. |
+| `pindeck export <deck> --out <dir>` | Without the editor: one PNG per slide (`slide-001.png`, ...) and `manifest.json` with each slide's title and speaker notes. `--size 1920x1080` (default), `--fragments last` (default) or `each` (one picture per build step), `--json` (print the manifest). |
+| `pindeck layout <deck>` | Without the editor: what does not fit on each slide (overflow, overlaps, clipped content, pictures or math that did not render). `--json` for the full measurements. Exit code 0, 1 when a slide has a problem, 2 on an error. |
+| `node cli.mjs git-setup [deck]` | Keeps PinDeck's element ids out of git (see [Configuration](docs/configuration.md#keeping-the-ids-out-of-git)). |
+
+`export` and `layout` need no login, assistant or browser window. They need Chrome or Chromium where they run, so they work on a server without a display, and they never change the deck's files. [Writing a deck](docs/writing-a-deck.md) shows how to write a deck for them as a file. From a clone, run `node front.mjs export ...`.
+
 ## Compatibility and requirements
 
 * **Runtime:** Node.js 20 or later, plus a modern browser. The release workflow uses Node.js 24.
@@ -60,6 +72,7 @@ Codex integration uses OpenAI’s experimental `dynamicTools` extension to the a
 
 * [Using PinDeck](docs/using.md): several decks, every action in the editor, review comments.
 * [Preparing decks](docs/preparing-decks.md): getting a deck ready, posters, your own template, Quarto decks, PowerPoint import.
+* [Writing a deck](docs/writing-a-deck.md): writing a deck as a file without the editor, and checking and exporting it with `pindeck layout` and `pindeck export`.
 * [Configuration](docs/configuration.md): models and providers, backend permissions and attachments, keeping the ids out of git.
 * [Running on a Linux server](docs/linux-server.md): the headless server and the SSH tunnel.
 * [How it works](docs/how-it-works.md): the architecture, the files, and the current limitations.
