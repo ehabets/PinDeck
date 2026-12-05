@@ -363,11 +363,13 @@ const CHROME = CAPS.chromePath;   // null when Chrome features are unavailable (
 let chromeSeq = 0;
 /* The page gets the window's size too. Chrome lays it out about 87 px shorter than the window (room for
    a toolbar it does not draw) and grows it only for the screenshot itself, too late for some versions
-   to lay the slide out again, so shot and dump lay the deck out for this size (see bridge.js). */
+   to lay the slide out again, so shot and dump lay the deck out for this size (see bridge.js). As vw and
+   vh, not width and height: reveal.js reads the page address's query as configuration, so those would
+   replace the deck's own slide size. */
 function sized(url, size) {
   const u = new URL(url);
-  u.searchParams.set("width", size.width);
-  u.searchParams.set("height", size.height);
+  u.searchParams.set("vw", size.width);
+  u.searchParams.set("vh", size.height);
   return u.href;
 }
 function chrome(args, done, signal) {
@@ -1577,6 +1579,7 @@ const { loginCode, loginUrl, authed, login } = createLogin({ token: TOKEN, port:
    work on a page with a sandbox policy, so the page it asks for is served without one, once: the target
    carries a key that works for one request (headlessKeys). */
 const headlessKeys = new Set();
+const startPage = (url) => `<!doctype html><script>location.replace(${JSON.stringify(url).replace(/</g, "\\u003c")})</script>`;
 function chromeStart(profile, target) {
   fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
   const start = path.join(profile, "pindeck-start.html");
@@ -1584,8 +1587,9 @@ function chromeStart(profile, target) {
   headlessKeys.add(key);
   setTimeout(() => headlessKeys.delete(key), 120000).unref();
   u.searchParams.set("headless", key);
-  const to = u.href.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-  fs.writeFileSync(start, `<!doctype html><meta http-equiv="refresh" content="0;url=${to}">`, { mode: 0o600 });
+  // a script, not <meta http-equiv="refresh">: with a virtual-time budget, Chrome that came through the
+  // refresh loaded the page and then did nothing more until the timeout in about 1 of 100 parallel runs
+  fs.writeFileSync(start, startPage(u.href), { mode: 0o600 });
   return pathToFileURL(start).href;
 }
 

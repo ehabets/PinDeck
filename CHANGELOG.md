@@ -3,11 +3,13 @@
 What each PinDeck version brought, newest first. Releases are on [GitHub](https://github.com/ehabets/PinDeck/releases).
 
 
-* **Unreleased**: PinDeck without the editor.
+* **4.3.0**: PinDeck without the editor, and fixes for headless Chrome.
   - `pindeck export <deck> --out <dir>` writes one PNG per slide in presentation order (`--size`, default 1920x1080; `--fragments each` for one per build step) and `manifest.json` with each slide's number, id, title, pictures and speaker notes as text and HTML. Before each picture it waits until fonts, pictures and KaTeX or MathJax have rendered, and it stops with the slide's name when one has not.
   - `pindeck layout <deck>` runs the editor's layout check on every slide and reports overflow, overlaps and clipped content, as well as pictures and math that did not render (`--json` for the measurements). Exit code 0 when no slide has a problem, 1 when one has, 2 on an error.
   - Both need only Chrome or Chromium (found as for PDF export), no login, assistant or browser window, so they run on a server without a display. Neither changes the deck's files: PinDeck's element ids are added in memory.
   - [Writing a deck](docs/writing-a-deck.md): how to write a deck as a file without the editor, with a complete example.
+  - Screenshots, the headless layout check and PDF export no longer sometimes wait until Chrome times out. Chrome now starts from a page whose script goes to the deck; from the meta refresh it used before, Chrome hung in about 1 of 100 runs.
+  - A reveal.js deck whose slide size is not 1280x720 (Quarto's default is 1050x700) is laid out at its own size in screenshots and the headless layout check. PinDeck gave the page the window size as `width` and `height` in its address, which reveal.js reads as the slide size; they are now `vw` and `vh`.
 
 * **4.2.0**: posters, and zoom in the editor.
   - A poster is a deck with one slide. `ocean-poster-example/` has two in the Ocean look, A0 portrait with two columns and A0 landscape with three; the exported PDF is one A0 page (see [Posters](docs/preparing-decks.md#posters)).
