@@ -1385,7 +1385,7 @@ test("pindeck login prints a working link for the deck's server, and says so whe
 });
 
 /* ---- Headless Chrome's start page, with a stand-in for Chrome --------------------------------- */
-test("Headless Chrome starts from a script redirect", async (t) => {
+test("Headless Chrome starts from a script redirect, and the page address has no width or height for reveal.js", async (t) => {
   const fx = fixture(t);
   // a stand-in Chrome that keeps each start page it is given, then exits without output
   const pages = path.join(fx.root, "start-pages.log");
@@ -1404,8 +1404,10 @@ test("Headless Chrome starts from a script redirect", async (t) => {
     assert.equal(u.origin, s.url);
     assert.ok(!u.href.includes(s.token), "the start page holds no token");
     assert.match(u.searchParams.get("headless"), /^[0-9a-f]{32}$/);
+    assert.ok(!u.searchParams.has("width") && !u.searchParams.has("height"), `reveal.js would take these as its slide size: ${u.search}`);
   }
   assert.deepEqual(urls.map((u) => u.searchParams.get("editor")), ["shot", "dump", "pdf"]);
+  for (const u of urls.slice(0, 2)) assert.deepEqual([u.searchParams.get("vw"), u.searchParams.get("vh")], ["1280", "720"]);
 });
 
 /* ---- Real Chrome (PINDECK_TEST_CHROME=<path to Chrome>; CI sets it on Linux and macOS) -------- */
@@ -1486,6 +1488,33 @@ test("Real Chrome, a deck that names its slides: screenshot at the slide size, h
   externalEdit(fx.deck, "index.html", (h) => h.replace("</head>",
     "<script>addEventListener(\"resize\", (e) => e.stopImmediatePropagation(), true)</script></head>"));
   await assertFillsShot(s, 2, [1024, 768], [68, 68, 68]);
+});
+
+test("Real Chrome, a reveal.js deck of 1050x700: laid out and measured at its own slide size",
+  { skip: !REAL_CHROME && "set PINDECK_TEST_CHROME to a Chrome or Chromium executable", timeout: 240000 }, async (t) => {
+  const fx = fixture(t);
+  // Quarto's slide size; reveal.js would take width and height in the page address instead of these
+  externalEdit(fx.deck, "deck.js", (js) => {
+    assert.match(js, /width: 1280, height: 720,/);
+    return js.replace("width: 1280, height: 720,", "width: 1050, height: 700,");
+  });
+  const s = await startServer(t, fx, { env: { CHROME_BIN: REAL_CHROME } });
+  const layout = await s.api("layout?slide=2");   // no editor tab: headless Chrome
+  assert.equal(layout.status, 200, String(layout.data));
+  assert.match(String(layout.data), /Canvas 1050×700 px/);
+
+  // The window stays 1280x720: the 1050x700 slide (green) scaled to 1080x720 in the middle, the page
+  // (magenta) at the left and right, none above or below. The example theme's slides are 1280 px wide
+  // whatever reveal.js says, so the slide area clips them here.
+  externalEdit(fx.deck, "index.html", (h) => h.replace("</head>",
+    "<style>html, body, .reveal { background: #f0f !important } .reveal .backgrounds { display: none }" +
+    " .reveal .slides { background: #0f0; overflow: hidden }</style></head>"));
+  const shot = await s.api("shot?slide=3");
+  assert.equal(shot.status, 200, String(shot.data));
+  const { width, height, at } = pngPixels(fs.readFileSync(String(shot.data).trim()));
+  assert.deepEqual([width, height], [1280, 720]);
+  for (const [x, y] of [[2, 360], [1277, 360], [80, 2], [1200, 717]]) assert.deepEqual(at(x, y), [255, 0, 255], `page at (${x}, ${y})`);
+  for (const [x, y] of [[110, 2], [1170, 717], [640, 2], [640, 717]]) assert.notDeepEqual(at(x, y), [255, 0, 255], `slide at (${x}, ${y})`);
 });
 
 /* Many headless Chrome runs, 4 at a time (PINDECK_TEST_STRESS=<runs>, with PINDECK_TEST_CHROME): none may

@@ -363,11 +363,13 @@ const CHROME = CAPS.chromePath;   // null when Chrome features are unavailable (
 let chromeSeq = 0;
 /* The page gets the window's size too. Chrome lays it out about 87 px shorter than the window (room for
    a toolbar it does not draw) and grows it only for the screenshot itself, too late for some versions
-   to lay the slide out again, so shot and dump lay the deck out for this size (see bridge.js). */
+   to lay the slide out again, so shot and dump lay the deck out for this size (see bridge.js). As vw and
+   vh, not width and height: reveal.js reads the page address's query as configuration, so those would
+   replace the deck's own slide size. */
 function sized(url, size) {
   const u = new URL(url);
-  u.searchParams.set("width", size.width);
-  u.searchParams.set("height", size.height);
+  u.searchParams.set("vw", size.width);
+  u.searchParams.set("vh", size.height);
   return u.href;
 }
 function chrome(args, done, signal) {

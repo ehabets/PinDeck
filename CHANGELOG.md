@@ -5,6 +5,7 @@ What each PinDeck version brought, newest first. Releases are on [GitHub](https:
 
 * **Unreleased**: fixes for headless Chrome.
   - Screenshots, the headless layout check and PDF export no longer sometimes wait until Chrome times out. Chrome now starts from a page whose script goes to the deck; from the meta refresh it used before, Chrome hung in about 1 of 100 runs.
+  - A reveal.js deck whose slide size is not 1280x720 (Quarto's default is 1050x700) is laid out at its own size in screenshots and the headless layout check. PinDeck gave the page the window size as `width` and `height` in its address, which reveal.js reads as the slide size; they are now `vw` and `vh`.
 
 * **4.2.0**: posters, and zoom in the editor.
   - A poster is a deck with one slide. `ocean-poster-example/` has two in the Ocean look, A0 portrait with two columns and A0 landscape with three; the exported PDF is one A0 page (see [Posters](docs/preparing-decks.md#posters)).

@@ -1096,8 +1096,9 @@
 
     if (MODE === "shot" || MODE === "dump") {
       // the size of headless Chrome's window, which the page itself gets only once the screenshot is
-      // taken: lay the deck out for it now rather than letterboxed into the shorter viewport
-      const vw = +params.get("width"), vh = +params.get("height");
+      // taken: lay the deck out for it now rather than letterboxed into the shorter viewport. vw and vh,
+      // not width and height: reveal.js takes those from the address as its own slide size
+      const vw = +params.get("vw"), vh = +params.get("vh");
       if (vw > 0 && vh > 0) { deck.viewport(vw, vh); setUnit(); }
       const sec = byEid(params.get("slide") || "") || slides()[0];
       goto(indexOf(sec));
