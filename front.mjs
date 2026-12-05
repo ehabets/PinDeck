@@ -3,8 +3,10 @@
 
    pindeck [deck-dir | deck.html] [--port 5180] [--provider claude|codex] [--model <name>] [--asset-root <dir>]
    pindeck login [deck-dir | deck.html]
+   pindeck export <deck> --out <dir> [--size WxH] [--fragments last|each] [--json]
+   pindeck layout <deck> [--json]
 
-   One port and one login for several decks. Each deck that is open runs its own deck server (server.mjs, on
+   export and layout run without the front or the editor (lib/headless.mjs). One port and one login for several decks. Each deck that is open runs its own deck server (server.mjs, on
    a private port of 127.0.0.1 with a token of its own) and is reached here as /d/<deck key>/: the front logs
    the browser in, then passes each request on with that deck's token. A deck starts when it is first asked
    for (from the editor's deck menu, or a bookmark), so its chat, Claude session and undo stay while it is
@@ -34,6 +36,11 @@ const HOME_DIR = homeDir();
 const IDLE_MS = Number(process.env.PINDECK_IDLE_MS) || 30 * 60000;
 
 const argv = process.argv.slice(2);
+/* pindeck export and pindeck layout: without the editor, a server or a backend (lib/headless.mjs) */
+if (argv[0] === "export" || argv[0] === "layout") {
+  const { runHeadless } = await import("./lib/headless.mjs");
+  process.exit(await runHeadless(argv[0], argv.slice(1)));
+}
 if (argv.includes("--help") || argv.includes("-h")) { console.log(USAGE); process.exit(0); }
 const opt = (name, dflt) => { const i = argv.indexOf(name); return i >= 0 ? argv.splice(i, 2)[1] : dflt; };
 const portArg = opt("--port", process.env.PORT || 5180);

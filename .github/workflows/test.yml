@@ -89,7 +89,7 @@ jobs:
           node --test --test-reporter=tap --test-timeout=300000 2>&1 | tee tap.txt || { node .github/tap-annotations.mjs tap.txt; exit 1; }
       # with the runner's real Chrome, after the other tests: a cold Chrome start among dozens of PinDeck servers
       # that tests start at the same time could miss its 25 s
-      - name: Real Chrome tests (screenshots, headless layout, PDF export)
+      - name: Real Chrome tests (screenshots, headless layout, PDF export, pindeck export and layout)
         run: |
           set -o pipefail
-          node --test --test-reporter=tap --test-timeout=300000 --test-name-pattern="Real Chrome" test/server.test.mjs test/review-regressions.test.mjs 2>&1 | tee tap-chrome.txt || { node .github/tap-annotations.mjs tap-chrome.txt; exit 1; }
+          node --test --test-reporter=tap --test-timeout=300000 --test-name-pattern="Real Chrome" test/server.test.mjs test/review-regressions.test.mjs test/headless.test.mjs 2>&1 | tee tap-chrome.txt || { node .github/tap-annotations.mjs tap-chrome.txt; exit 1; }
