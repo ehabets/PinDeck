@@ -1577,6 +1577,7 @@ const { loginCode, loginUrl, authed, login } = createLogin({ token: TOKEN, port:
    work on a page with a sandbox policy, so the page it asks for is served without one, once: the target
    carries a key that works for one request (headlessKeys). */
 const headlessKeys = new Set();
+const startPage = (url) => `<!doctype html><script>location.replace(${JSON.stringify(url).replace(/</g, "\\u003c")})</script>`;
 function chromeStart(profile, target) {
   fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
   const start = path.join(profile, "pindeck-start.html");
@@ -1584,8 +1585,9 @@ function chromeStart(profile, target) {
   headlessKeys.add(key);
   setTimeout(() => headlessKeys.delete(key), 120000).unref();
   u.searchParams.set("headless", key);
-  const to = u.href.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-  fs.writeFileSync(start, `<!doctype html><meta http-equiv="refresh" content="0;url=${to}">`, { mode: 0o600 });
+  // a script, not <meta http-equiv="refresh">: with a virtual-time budget, Chrome that came through the
+  // refresh loaded the page and then did nothing more until the timeout in about 1 of 100 parallel runs
+  fs.writeFileSync(start, startPage(u.href), { mode: 0o600 });
   return pathToFileURL(start).href;
 }
 

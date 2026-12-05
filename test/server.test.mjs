@@ -129,6 +129,14 @@ function externalEdit(deck, file, fn) {
   const f = path.join(deck, file);
   fs.writeFileSync(f, fn(fs.readFileSync(f, "utf8")));
 }
+/* The address headless Chrome's start page goes to: a script redirect, never a meta refresh (with that,
+   Chrome sometimes hung after loading the deck) */
+function startTarget(page) {
+  assert.doesNotMatch(page, /http-equiv/i, "no meta refresh");
+  const m = /^<!doctype html><script>location\.replace\(("[^<]*")\)<\/script>$/.exec(page.trim());
+  assert.ok(m, `a script redirect: ${page}`);
+  return JSON.parse(m[1]);
+}
 /* An 8-bit RGB or RGBA PNG (as Chrome writes them): its size and at(x, y) = [r, g, b]. */
 function pngPixels(png) {
   const width = png.readUInt32BE(16), height = png.readUInt32BE(20), type = png[25];
@@ -708,7 +716,7 @@ test("A screenshot shows the pins its message carries: none after a reload, neve
   // the page Chrome opened: its start page names the target, with the pins drawn
   const pinsDrawn = () => {
     const start = fileURLToPath(fs.readFileSync(chromeLog, "utf8").trim().split("\n").at(-1));
-    const target = new URL(/url=([^"]+)"/.exec(fs.readFileSync(start, "utf8"))[1].replace(/&amp;/g, "&"));
+    const target = new URL(startTarget(fs.readFileSync(start, "utf8")));
     assert.equal(target.pathname.startsWith("/v/"), true, "the deck page itself, no login");
     return JSON.parse(target.searchParams.get("pins"));
   };
@@ -749,7 +757,7 @@ test("Headless Chrome's page: without the sandbox only with its one-time key; no
   assert.equal((await s.api("shot?slide=1")).status, 200);
   const start = fs.readFileSync(fileURLToPath(fs.readFileSync(chromeLog, "utf8").trim()), "utf8");
   assert.doesNotMatch(start, /login\?code=/, "no login");
-  const target = /url=([^"]+)"/.exec(start)[1].replace(/&amp;/g, "&");
+  const target = startTarget(start);
   const first = await fetch(target);
   assert.equal(first.status, 200);
   assert.equal(first.headers.get("content-security-policy"), null, "the key's one request: no sandbox");
@@ -1376,6 +1384,30 @@ test("pindeck login prints a working link for the deck's server, and says so whe
   }
 });
 
+/* ---- Headless Chrome's start page, with a stand-in for Chrome --------------------------------- */
+test("Headless Chrome starts from a script redirect", async (t) => {
+  const fx = fixture(t);
+  // a stand-in Chrome that keeps each start page it is given, then exits without output
+  const pages = path.join(fx.root, "start-pages.log");
+  const shim = path.join(fx.shims, "chrome");
+  fs.writeFileSync(shim, `#!${process.execPath}\nconst fs = require("node:fs"), { fileURLToPath } = require("node:url");\n` +
+    `const a = process.argv.at(-1);\nif (a.startsWith("file:")) fs.appendFileSync(${JSON.stringify(pages)}, fs.readFileSync(fileURLToPath(a), "utf8") + "\\n");\n`,
+  { mode: 0o755 });
+  const s = await startServer(t, fx, { env: { CHROME_BIN: shim } });
+  assert.notEqual((await s.api("shot?slide=2")).status, 200);
+  assert.notEqual((await s.api("layout?slide=2")).status, 200);   // no editor tab: headless Chrome
+  assert.notEqual((await s.api("pdf?slide=handout")).status, 200);
+  const started = fs.readFileSync(pages, "utf8").trim().split("\n");
+  assert.equal(started.length, 3, "screenshot, layout and PDF each started Chrome once");
+  const urls = started.map((page) => new URL(startTarget(page)));
+  for (const u of urls) {
+    assert.equal(u.origin, s.url);
+    assert.ok(!u.href.includes(s.token), "the start page holds no token");
+    assert.match(u.searchParams.get("headless"), /^[0-9a-f]{32}$/);
+  }
+  assert.deepEqual(urls.map((u) => u.searchParams.get("editor")), ["shot", "dump", "pdf"]);
+});
+
 /* ---- Real Chrome (PINDECK_TEST_CHROME=<path to Chrome>; CI sets it on Linux and macOS) -------- */
 const REAL_CHROME = process.env.PINDECK_TEST_CHROME;
 test("Real Chrome: screenshot, headless layout and PDF export through the login, no secret in its arguments",
@@ -1454,6 +1486,25 @@ test("Real Chrome, a deck that names its slides: screenshot at the slide size, h
   externalEdit(fx.deck, "index.html", (h) => h.replace("</head>",
     "<script>addEventListener(\"resize\", (e) => e.stopImmediatePropagation(), true)</script></head>"));
   await assertFillsShot(s, 2, [1024, 768], [68, 68, 68]);
+});
+
+/* Many headless Chrome runs, 4 at a time (PINDECK_TEST_STRESS=<runs>, with PINDECK_TEST_CHROME): none may
+   hang. Chrome that came through a <meta http-equiv="refresh"> start page hung in about 1 of 100 runs. */
+const STRESS = +process.env.PINDECK_TEST_STRESS || 0;
+test("Real Chrome stress: headless layout and screenshots do not hang",
+  { skip: !(REAL_CHROME && STRESS) && "set PINDECK_TEST_CHROME and PINDECK_TEST_STRESS=<runs>", timeout: Infinity }, async (t) => {
+  const fx = fixture(t);
+  const s = await startServer(t, fx, { env: { CHROME_BIN: REAL_CHROME } });
+  const failed = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (next < STRESS) {
+      const i = next++, kind = i % 2 ? "shot" : "layout";
+      const r = await s.api(`${kind}?slide=${(i % 3) + 1}`);
+      if (r.status !== 200) failed.push(`${i} ${kind}: ${String(r.data).trim()}`);
+    }
+  }));
+  assert.deepEqual(failed, [], `${failed.length} of ${STRESS} runs failed`);
 });
 
 /* ---- Conflicts: stale edits, Undo and Redo ------------------------------------------------------ */
