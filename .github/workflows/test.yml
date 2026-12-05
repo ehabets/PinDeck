@@ -88,10 +88,12 @@ jobs:
           set -o pipefail   # the tests' exit status, not tee's
           node --test --test-reporter=tap --test-timeout=300000 2>&1 | tee tap.txt || { node .github/tap-annotations.mjs tap.txt; exit 1; }
       # with the runner's real Chrome, after the other tests: a cold Chrome start among dozens of PinDeck servers
-      # that tests start at the same time could miss its 25 s. --test-timeout also limits each file as a whole, and
-      # test/headless.test.mjs takes nearly 4 minutes on a fast runner, so 15 minutes here; each Real Chrome test in
-      # server.test.mjs and headless.test.mjs has a limit of its own of 4 or 5 minutes
+      # that tests start at the same time could miss its 25 s. One test file at a time (--test-concurrency=1):
+      # pindeck export already runs several Chromes at once, and test files running side by side on a 3-core
+      # macOS runner made Chrome time out or quit. The headless tests are split in three files so that none
+      # comes near 5 minutes; --test-timeout also limits each file as a whole, so 15 minutes leaves room on a
+      # slow runner, and each Real Chrome test has a limit of its own of 4 or 5 minutes
       - name: Real Chrome tests (screenshots, headless layout, PDF export, pindeck export and layout)
         run: |
           set -o pipefail
-          node --test --test-reporter=tap --test-timeout=900000 --test-name-pattern="Real Chrome" test/server.test.mjs test/review-regressions.test.mjs test/headless.test.mjs 2>&1 | tee tap-chrome.txt || { node .github/tap-annotations.mjs tap-chrome.txt; exit 1; }
+          node --test --test-reporter=tap --test-timeout=900000 --test-concurrency=1 --test-name-pattern="Real Chrome" test/server.test.mjs test/review-regressions.test.mjs test/headless.test.mjs test/headless-layout.test.mjs test/headless-quarto.test.mjs 2>&1 | tee tap-chrome.txt || { node .github/tap-annotations.mjs tap-chrome.txt; exit 1; }
