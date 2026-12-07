@@ -3,6 +3,10 @@
 What each PinDeck version brought, newest first. Releases are on [GitHub](https://github.com/ehabets/PinDeck/releases).
 
 
+* **Unreleased**
+  - `Tab` while editing a bullet indents it under the bullet above it, and `Shift+Tab` moves it back out; the bullets below it in its sub-list become its own sub-bullets, so the order on the slide stays. The text typed so far is saved with the move, editing goes on in the same bullet, and each move is one step of Undo. In the file, the bullet moves with its sub-bullets and keeps its id; lines are re-indented to their new depth.
+  - Pressing `Enter` in a bullet three or more times in a row no longer has a save refused as "The deck changed outside PinDeck".
+
 * **4.3.0**: PinDeck without the editor, and fixes for headless Chrome.
   - `pindeck export <deck> --out <dir>` writes one PNG per slide in presentation order (`--size`, default 1920x1080; `--fragments each` for one per build step) and `manifest.json` with each slide's number, id, title, pictures and speaker notes as text and HTML. Before each picture it waits until fonts, pictures and KaTeX or MathJax have rendered, and it stops with the slide's name when one has not.
   - `pindeck layout <deck>` runs the editor's layout check on every slide and reports overflow, overlaps and clipped content, as well as pictures and math that did not render (`--json` for the measurements). Exit code 0 when no slide has a problem, 1 when one has, 2 on an error.

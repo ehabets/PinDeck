@@ -49,7 +49,7 @@
 * Quarto: the rendered HTML must be next to its source (no `output-dir` in `_quarto.yml`), and only reveal.js output is supported. A render takes a few seconds; the slide shows the previous render meanwhile.
 * Text inside inline SVG diagrams cannot be edited in place; pin it and ask the assistant.
 * Parts of an inline SVG move with the whole SVG; inline text (bold, spans) moves with its block.
-* No indenting or outdenting of bullets with `Tab` yet, and `Backspace` at the start of a bullet does not merge it with the one above; ask the assistant for those.
+* `Backspace` at the start of a bullet does not merge it with the one above; ask the assistant for that.
 * Moves are offsets (`translate`), so the space an element came from stays reserved. Ask the assistant to turn hand edits into proper CSS when a layout should really change.
 * The undo history lives on the server and starts fresh when PinDeck restarts, or when a deck closes after 30 minutes without an open editor.
 * One writer at a time: PinDeck is not made for editing the same deck from two editors or tools at once.

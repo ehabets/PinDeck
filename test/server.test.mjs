@@ -1090,13 +1090,43 @@ test("Hand-edit requests without an element (or with nonsense) change nothing an
   const s = await startServer(t, fx);
   const file = path.join(fx.deck, "index.html"), before = fs.readFileSync(file, "utf8");
   for (const [p, body] of [["text", {}], ["text", { eid: 7, html: "x" }], ["text", { eid: firstSlideEid(fx.deck), path: {}, html: "x" }],
-    ["split", {}], ["remove", {}], ["edit", { ops: [{}] }], ["edit", { ops: "x" }], ["notes", {}], ["delete", {}],
+    ["split", {}], ["indent", {}], ["indent", { eid: "x", dir: "in" }], ["indent", { eid: firstSlideEid(fx.deck), dir: "in" }], ["remove", {}], ["edit", { ops: [{}] }], ["edit", { ops: "x" }], ["notes", {}], ["delete", {}],
     ["slide-hidden", {}], ["move-slide", {}]]) {
     const r = await s.api(p, body);
     assert.ok(r.status >= 400 && r.status < 500, `${p} ${JSON.stringify(body)}: ${r.status} ${JSON.stringify(r.data)}`);
   }
   for (const q of ["source?path=%7B%7D", "source?eid=x&path=nope", "source", "delete-info", "notes"])
     assert.ok((await s.api(q)).status < 500, q);
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("Tab and Shift+Tab in a bullet: the typed text is saved, the bullet moves; one undo takes back each step", async (t) => {
+  const fx = fixture(t);
+  const s = await startServer(t, fx);
+  const file = path.join(fx.deck, "index.html"), before = fs.readFileSync(file, "utf8");
+  const eid = "why-listen-underwater/li-2";
+  assert.match(before, new RegExp(`<li class="fragment" data-eid="${eid}">`));
+  const r = await s.api("indent", { eid, dir: "in", html: "Typed <strong>by hand</strong>", text: "Typed by hand" });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const after = fs.readFileSync(file, "utf8");
+  assert.match(after, new RegExp(`for kilometres\n {10}<ul data-eid="[^"]+">\n {12}<li class="fragment" data-eid="${eid}">Typed <strong>by hand</strong></li>\n {10}</ul>\n {8}</li>`));
+  const st = (await s.api("status")).data;
+  assert.ok(JSON.stringify(st).includes("Indented bullet /li-2"), "the edit is named in the history");
+
+  // already at the top level: refused, nothing written
+  const top = await s.api("indent", { eid: "why-listen-underwater/li", dir: "out" });
+  assert.equal(top.status, 400);
+  assert.equal(top.data.error, "This bullet is already at the top level.");
+  assert.equal(fs.readFileSync(file, "utf8"), after);
+
+  // Shift+Tab without a text change: back where it was, with the typed text
+  assert.equal((await s.api("indent", { eid, dir: "out" })).status, 200);
+  const out = fs.readFileSync(file, "utf8");
+  assert.equal(out, before.replace(/(<li class="fragment" data-eid="why-listen-underwater\/li-2">)[\s\S]*?\n {8}<\/li>/, "$1Typed <strong>by hand</strong></li>"));
+
+  assert.equal((await s.api("undo", {})).status, 200);
+  assert.equal(fs.readFileSync(file, "utf8"), after);
+  assert.equal((await s.api("undo", {})).status, 200);
   assert.equal(fs.readFileSync(file, "utf8"), before);
 });
 

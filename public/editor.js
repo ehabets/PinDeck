@@ -9,8 +9,9 @@ const SLIDE_KEY = FRONT ? `editor.slide:${BASE}` : "editor.slide";   // decks sh
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 /* Changes to the deck carry the revision of the files this tab shows (state.rev); the server refuses them
    (409, code "stale") if the files have changed since. A change that went through gives the new revision. */
-const CHANGES = new Set(["edit", "text", "split", "remove", "notes", "slide-hidden", "move-slide", "add-slide",
+const CHANGES = new Set(["edit", "text", "split", "indent", "remove", "notes", "slide-hidden", "move-slide", "add-slide",
   "delete", "import-apply", "undo", "redo"]);
+let revSeq = 0;   // counts the revisions this tab's own changes brought, so an older one is never put back
 const api = async (p, body) => {
   const change = body !== undefined && CHANGES.has(p.split("?")[0]);
   if (change && state.rev) body = { ...body, rev: state.rev };
@@ -19,7 +20,7 @@ const api = async (p, body) => {
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (change && res.ok && res.headers.get("x-deck-rev")) state.rev = res.headers.get("x-deck-rev");
+  if (change && res.ok && res.headers.get("x-deck-rev")) { state.rev = res.headers.get("x-deck-rev"); revSeq++; }
   return res;
 };
 
@@ -218,6 +219,16 @@ const editorHost = {
       eid = d.eid;
     }, "Could not add the bullet.").then(() => eid);
   },
+  commitIndent(op) {   // Tab / Shift+Tab: the bullet's text as typed, and its move; the frame has moved it already
+    queueEdit(async () => {
+      const res = await api("indent", op);
+      if (res.ok) return;
+      const d = await res.json().catch(() => ({}));
+      if (d.code === "stale") keepRejectedText(op.text, d);
+      else toast(d.error || "Could not move the bullet.");
+      loadMain();
+    }, "Could not move the bullet.");
+  },
   commitRemove(eid) {
     queueEdit(async () => {
       const res = await api("remove", { eid });
@@ -229,7 +240,13 @@ const editorHost = {
   editingChanged(on) {
     state.editing = on;
     // after the edit's own save, which the bridge asks for next
-    if (!on && heldFiles) setTimeout(() => queueEdit(() => { const d = heldFiles; heldFiles = null; if (d) applyFiles(d); }), 0);
+    // a change of this tab saved since those files came (the next bullet of an Enter or Tab) brought a newer
+    // revision: theirs would make the next save look stale
+    if (!on && heldFiles) setTimeout(() => queueEdit(() => {
+      const d = heldFiles;
+      heldFiles = null;
+      if (d) applyFiles(d.seq === revSeq ? d : { ...d, rev: null });
+    }), 0);
   },
   requestDelete(eid) { requestDelete(eid); },
   dropFiles(files, at) { attachFiles(files, at); },
@@ -1228,7 +1245,7 @@ function connect() {
       // typing in the slide: the reload waits until the edit ends, and the edit is saved against the files
       // it began with (changed meanwhile: refused, with the text to copy; see keepRejectedText)
       if (state.editing) {
-        heldFiles = heldFiles ? { files: [...new Set([...heldFiles.files, ...d.files])], manual: heldFiles.manual && d.manual, rev: d.rev } : d;
+        heldFiles = { files: [...new Set([...(heldFiles?.files || []), ...d.files])], manual: (heldFiles?.manual ?? true) && d.manual, rev: d.rev, seq: revSeq };
         return;
       }
       applyFiles(d);
