@@ -644,7 +644,8 @@
      shows its source HTML, so math appears as TeX (\( ... \)) and is saved exactly as typed.
      Enter or a click elsewhere saves, Esc cancels, Shift+Enter adds a line break, ⌘B / ⌘I format.
      In a bullet, Enter splits it at the caret and continues in a new bullet; Enter on an empty new
-     bullet removes it and stops. */
+     bullet removes it and stops. Tab indents a bullet under the one above it, Shift+Tab outdents it;
+     the text is saved, the slide re-rendered, and editing goes on with the caret where it was. */
   let editing = null, chainDirty = false;   // chainDirty: bullets were split; re-render when editing stops
   const TEXT_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "dt", "dd", "td", "th", "caption",
     "figcaption", "blockquote", "pre", "button", "span", "small", "label"]);
@@ -743,6 +744,14 @@
       const first = w.nextNode();
       if (first) { r = document.createRange(); r.selectNodeContents(first); }
     }
+    if (typeof where === "number") {   // a character offset into the text
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let left = where;
+      for (let n; (n = w.nextNode());) {
+        if (left <= n.nodeValue.length) { r = document.createRange(); r.setStart(n, left); r.collapse(true); break; }
+        left -= n.nodeValue.length;
+      }
+    }
     if (!r || !el.contains(r.startContainer)) { r = document.createRange(); r.selectNodeContents(el); r.collapse(where === "start"); }
     s.removeAllRanges();
     s.addRange(r);
@@ -753,7 +762,7 @@
     const b = boxOf(editing.el, editing.sec);
     const h = document.createElement("div");
     h.className = "__edit-hint";
-    h.textContent = "Editing · Enter to save · Esc to cancel · Shift+Enter new line";
+    h.textContent = "Editing · Enter to save · Esc to cancel · Shift+Enter new line" + (editing.el.tagName === "LI" && !editing.path.length ? " · Tab / Shift+Tab indent" : "");
     Object.assign(h.style, b.y < 30 ? { left: b.x + "px", top: `calc(${b.y + b.h}px + 6px*var(--pindeck-u,1))` }
       : { left: b.x + "px", top: `calc(${b.y}px - 22px*var(--pindeck-u,1))` });
     editing.sec.appendChild(h);
@@ -766,6 +775,10 @@
       if (editing?.el.tagName === "LI" && !editing.path.length) splitBullet(); else finishEdit(true);
     }
     else if (e.key === "Enter") { e.preventDefault(); document.execCommand("insertLineBreak"); }
+    else if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();   // never the browser's focus change, which would end the edit
+      if (editing?.el.tagName === "LI" && !editing.path.length) indentBullet(e.shiftKey ? "out" : "in");
+    }
   }
   function onEditPaste(e) {
     e.preventDefault();   // plain text only: no fonts or colours from elsewhere
@@ -895,6 +908,58 @@
       whole: [textOf(el), textOf(li)].filter((t) => t.trim()).join(" ") })
       .then((real) => { if (real && real !== newEid) li.dataset.eid = real; });
     startEdit({ el: li, sec: ed.sec, eid: newEid, path: [], isNew: true }, null, null, { src: newHtml, caret: "start" });
+  }
+
+  /* Where the caret is, as a count of characters of the text shown while editing (the source) */
+  function caretOffset(el) {
+    const s = getSelection();
+    if (!s.rangeCount || !el.contains(s.getRangeAt(0).startContainer)) return null;
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    r.setEnd(s.getRangeAt(0).startContainer, s.getRangeAt(0).startOffset);
+    return r.toString().length;
+  }
+  /* Tab / Shift+Tab: the bullet goes one level in (under the bullet above it) or out (after the bullet
+     that holds it, taking the bullets below it along as its own). It moves here at once and editing goes
+     on; the server saves the text as typed and makes the same move in the file. */
+  async function indentBullet(dir) {
+    const ed = editing, el = ed.el, list = el.parentElement, prev = el.previousElementSibling;
+    const holder = list?.parentElement;
+    const why = dir === "in"
+      ? prev?.tagName !== "LI" && "The first bullet of a list cannot be indented."
+      : holder?.tagName !== "LI" && "This bullet is already at the top level.";
+    if (why) return host()?.toast(why);
+    const caret = caretOffset(el);
+    const html = cleanEdited(el, ed.orig);
+    const lastList = (li) => (/^(UL|OL)$/.test(li.lastElementChild?.tagName) ? li.lastElementChild : null);
+    const newList = (li) => li.appendChild(document.createElement(list.tagName.toLowerCase()));
+    const after = [];   // Shift+Tab: the bullets below it, which become its own
+    el.removeEventListener("blur", onEditBlur);   // moving it blurs it: that must not end the edit
+    if (dir === "in") (lastList(prev) || newList(prev)).appendChild(el);
+    else {
+      for (let n = el.nextElementSibling; n; n = n.nextElementSibling) after.push(n);
+      if (after.length) { const sub = lastList(el) || newList(el); for (const n of after) sub.appendChild(n); }
+      holder.after(el);
+      if (!list.children.length) list.remove();
+    }
+    el.focus({ preventScroll: true });
+    placeCaret(el, null, null, caret ?? "end");
+    el.addEventListener("blur", onEditBlur);
+    ed.baseline = html;   // saved below; Esc or Enter re-renders the slide from the file
+    chainDirty = true;
+    showEditHint(true);
+    const eid = el.dataset.eid || ed.eid;
+    host()?.commitIndent({ eid, dir, html, text: textOf(el).slice(0, 200) });
+    if (!after.length) return;
+    // the bullets it took along are shown rendered (math as KaTeX): show the source of all of it, as saved,
+    // so the edit goes on in source and saves no rendered markup. They come after the caret, which stays.
+    const src = await host()?.textSource(eid, []);
+    if (src == null || editing !== ed) return;
+    const at = caretOffset(el);
+    el.innerHTML = src;
+    ed.orig = new WeakSet(el.querySelectorAll("*"));
+    ed.baseline = el.innerHTML;
+    placeCaret(el, null, null, at ?? "end");
   }
 
   /* ---- Stylesheet hot swap (no reload, no flicker) -------------------------------------------- */

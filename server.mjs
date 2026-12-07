@@ -23,7 +23,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, execFile, execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { assignEids, parse, findSlides, slideSelector, deckSize, setStyles, getInner, getOuter, setInner, insertAfter, removeElement, deleteTarget, fileRefs, insertSlide, moveSlide, getNotes, setNotes, setAttr, elementEnd, decode } from "./lib/eids.mjs";
+import { assignEids, parse, findSlides, slideSelector, deckSize, setStyles, getInner, getOuter, setInner, insertAfter, removeElement, indentBullet, outdentBullet, deleteTarget, fileRefs, insertSlide, moveSlide, getNotes, setNotes, setAttr, elementEnd, decode } from "./lib/eids.mjs";
 import { unifiedDiff } from "./lib/diff.mjs";
 import { ClaudeSession } from "./lib/claude.mjs";
 import { CodexSession } from "./lib/codex.mjs";
@@ -2143,6 +2143,26 @@ const server = http.createServer(async (req, res) => {
       const turnId = recordHandEdit(before, assignEids(r2.html).html, `New bullet after ${short(b.eid)}`,
         `The user added a bullet (${r2.eid}) after ${b.eid} by pressing Enter while editing; ${b.eid} now reads "${String(b.text || "").slice(0, 200)}".`);
       return json(res, 200, { turnId, eid: r2.eid });
+    }
+    // Tab / Shift+Tab in a bullet: its text as typed is saved, then it moves one level in or out
+    if (p === "/api/indent" && req.method === "POST") {
+      if (state.busy) return json(res, 409, { error: "The assistant is working. Wait until it has finished." });
+      const b = await body(req);
+      if (staleEdit(res, b)) return;
+      if (b.dir !== "in" && b.dir !== "out") return json(res, 400, { error: 'Give dir "in" or "out".' });
+      const before = snapshot(EDITABLE);
+      let html = before[DECK_FILE];
+      if (b.html != null) {
+        const r1 = setInner(html, b.eid, [], String(b.html));
+        if (!r1) return json(res, 404, { error: `No element ${b.eid} in ${DECK_FILE}.` });
+        html = r1.html;
+      }
+      const r = (b.dir === "in" ? indentBullet : outdentBullet)(html, b.eid);
+      if (r.error) return json(res, r.error.startsWith("Bullet not found") ? 404 : 400, { error: r.error });
+      const short = b.eid.replace(/^[^/]+\//, "/");
+      const turnId = recordHandEdit(before, assignEids(r.html).html, `${b.dir === "in" ? "Indented" : "Outdented"} bullet ${short}`,
+        `The user ${b.dir === "in" ? "indented" : "outdented"} the bullet ${b.eid} by pressing ${b.dir === "in" ? "Tab" : "Shift+Tab"} while editing; it now reads "${String(b.text || "").slice(0, 200)}".`);
+      return json(res, 200, { turnId });
     }
     if (p === "/api/remove" && req.method === "POST") {
       if (state.busy) return json(res, 409, { error: "The assistant is working. Wait until it has finished." });
